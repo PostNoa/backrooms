@@ -296,7 +296,7 @@
   <div class="psec">목소리 감도 <small class="pc">(3: 바꾸기)</small></div><div id="plSens"></div>
   <div id="plMeter"></div>
   <div id="plNs"></div>
-  <div class="psec">소리 진단 <small>쉬익 소리가 날 때 움직이는 막대를 찾아서 "끄기"로 확인 · <span class="pc">Esc로 마우스를 풀면 클릭 가능</span></small></div><div id="plDiag"></div><div id="plDiag2"></div><div id="plStat" style="font-size:11px;color:#8f8862;margin-top:6px"></div></div></div>
+  <div class="psec">소리 진단 <small>쉬익 소리가 날 때 움직이는 막대를 찾아서 "끄기"로 확인 · <span class="pc">Esc로 마우스를 풀면 클릭 가능</span></small></div><div id="plDiag"></div><div id="plDiag2"></div><div id="plTrace" style="font:11px monospace;color:#c9c19a;margin-top:8px;line-height:1.5"></div><div id="plStat" style="font-size:11px;color:#8f8862;margin-top:6px"></div></div></div>
   <div class="pft"><span class="pc">Tab 닫기 · 게임은 계속 진행돼요</span><span class="mo">목록 버튼으로 닫기</span></div>
 </div></div>
 <div id="rotateNote" class="hidden">휴대폰을 가로로 돌려주세요</div>
@@ -6466,6 +6466,16 @@ const SND = {
     let c; try { c = new AC({ latencyHint: 'playback' }); } catch (e) { c = new AC(); } // 버퍼를 넉넉히 → 렉 걸릴 때 지직거림 방지
     this.ctx = c;
     this.master = c.createGain(); this.master.gain.value = 0.9;
+    // 진단용: master/잔향에 연결되는 모든 소리를 출처(함수 이름)와 함께 기록 → Tab 화면에서 가장 큰 소리 순으로 보여 줌
+    try { const orig = AudioNode.prototype.connect, S = this; TRACE.list = [];
+      AudioNode.prototype.connect = function (dst, ...rest) {
+        if ((dst === S.master || dst === S.verb) && TRACE.list.length < 400 && !this._tr) {
+          const st = (new Error().stack || '').split('\n').slice(2).map(l => (l.match(/at (?:Object\.|new )?([\w$.]+)/) || [])[1]).filter(n => n && !/^(connect|Array|forEach)$/.test(n));
+          this._tr = { name: st.slice(0, 3).join(' ← ') || '?', to: dst === S.master ? '' : ' (잔향)', t: performance.now() }; TRACE.list.push(this);
+        }
+        return orig.call(this, dst, ...rest);
+      };
+    } catch (e) { /* 무시 */ }
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
     this.master.connect(comp); comp.connect(c.destination);
     const len = c.sampleRate * 2, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
@@ -6898,6 +6908,7 @@ function skipAll() { const ts = timers; timers = []; ts.forEach(t => t.rej(new S
 // ---------------------------------------------------------
 // 상태 / 입력
 // ---------------------------------------------------------
+const TRACE = { list: [] };
 let state = 'loading', curScene = null, T = 0, playStart = 0, playTime = 0;
 const ENT_DELAY = 60; // 엔티티 등장까지 걸리는 플레이 시간(초)
 let HARD = false, WORLD_HARD = false; // 하드 모드: 어둡고 손전등 (멀티에서 호스트가 고름)
@@ -9257,7 +9268,7 @@ function voiceTxStream() {
   VOICE.txGain = c.createGain(); VOICE.txGain.gain.value = 0; VOICE.txGain.connect(VOICE.dest);
   // 무전기 잡음 (수신 중일 때 깔림)
   const n = SND.src(SND.noiseBuf, true), bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 0.6;
-  VOICE.staticG = c.createGain(); VOICE.staticG.gain.value = 0; n.connect(bp).connect(VOICE.staticG).connect(SND.master); n.start();
+  VOICE.staticG = c.createGain(); VOICE.staticG.gain.value = 0; n.connect(bp).connect(VOICE.staticG).connect(SND.master); n.start(); VOICE.noiseSrc = n; VOICE.staticG.__bp = bp;
   return VOICE.dest.stream;
 }
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -9386,6 +9397,13 @@ document.addEventListener('click', (e) => { const b = e.target.closest && e.targ
 document.addEventListener('touchend', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; e.preventDefault(); if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); if (b.dataset.d) { DIAG.mute[b.dataset.d] = !DIAG.mute[b.dataset.d]; renderTab(true); } });
 // ---- 소리 진단: 소리 출처마다 음량 막대 + 끄기 버튼 (쉬익 소리의 원인을 찾기 위함)
 const DIAG = { mute: {} };
+function traceTop() { // 기록된 소리 중 지금 가장 큰 것 5개
+  const now = performance.now(), out = [];
+  const lab = new Map([[SND.humGain, '전등 소리'], [SND.bgGain, '기계 웅웅'], [SND.staticGain, 'TV 지지직'], [SND.roomGain, '공간 공기 소리'], [VOICE.staticG, '무전 잡음']]);
+  TRACE.list = TRACE.list.filter(n => { const fresh = !n._an; const lv = diagLevel(n); n._tr.lv = lv; if (lv > 1e-5 || fresh) n._tr.t = now; if (lab.has(n)) { n._tr.name = lab.get(n); n._tr.t = now; } else if (/^init/.test(n._tr.name)) n._tr.name = '잔향(울림) 출력'; return now - n._tr.t < 8000; });
+  for (const n of TRACE.list) if (n._tr.lv > 1e-4) out.push(n._tr);
+  out.sort((a, b) => b.lv - a.lv); return out.slice(0, 6);
+}
 function diagSources() {
   const av = [...MP.players.values()].map(r => r.avatar && r.avatar.pn).filter(Boolean);
   return [
@@ -9405,6 +9423,7 @@ function diagLevel(node) {
 function diagApply(d) { for (const n of d.nodes) { const m = !!DIAG.mute[d.k]; if (n._muted === m) continue; try { if (m) n.disconnect(SND.master); else n.connect(SND.master); n._muted = m; } catch (e) { /* 이미 연결/해제됨 */ } } }
 function diagExtra() { // 추가 실험: ① 게임 소리 전체 끄기 ② 음성 통화를 웹오디오에서 분리
   try { SND.master.gain.setTargetAtTime(DIAG.mute.all ? 0 : 1, SND.now(), 0.05); } catch (e) { /* 무시 */ }
+  if (VOICE.dest && VOICE._txCut !== !!DIAG.mute.tx) { const m = !!DIAG.mute.tx; try { if (m) { VOICE.txGain.disconnect(); VOICE.noiseSrc.disconnect(); VOICE.dest.stream.getTracks().forEach(t => { t.enabled = false; }); } else { VOICE.txGain.connect(VOICE.dest); VOICE.noiseSrc.connect(VOICE.staticG.__bp || VOICE.staticG); VOICE.dest.stream.getTracks().forEach(t => { t.enabled = true; }); } VOICE._txCut = m; } catch (e) { /* 무시 */ } }
   for (const v of VOICE.rx.values()) { const m = !!DIAG.mute.webrtc; if (v._cut === m) continue; try { if (m) v.src.disconnect(); else { v.src.connect(v.hp0); v.src.connect(v.an); } v._cut = m; } catch (e) { /* 무시 */ } }
 }
 function renderDiag() {
@@ -9412,7 +9431,8 @@ function renderDiag() {
   const L = diagSources(); L.forEach(diagApply); diagExtra();
   const c = SND.ctx, fps = Math.round(1 / Math.max(1e-3, DIAG.dt || 0.016)), ps = c.playoutStats;
   $('#plStat').textContent = `오디오 ${c.sampleRate}Hz · 지연 ${(c.baseLatency * 1000 || 0).toFixed(0)}+${((c.outputLatency || 0) * 1000).toFixed(0)}ms · 화면 ${fps}fps` + (ps && ps.fallbackFramesEvents != null ? ` · 끊김 ${ps.fallbackFramesEvents}회` : '') + ` · 음성 연결 ${VOICE.rx.size}개`;
-  const ex = [['all', '게임 소리 전체 끄기 (실험)'], ['webrtc', '음성 통화 소리 분리 (실험)']];
+  $('#plTrace').innerHTML = '<b>지금 나는 소리 (큰 순서)</b>' + traceTop().map(t => `<div>${(20 * Math.log10(t.lv)).toFixed(0)}dB · ${escapeHtml(t.name)}${t.to}</div>`).join('');
+  const ex = [['all', '게임 소리 전체 끄기 (실험)'], ['webrtc', '음성 통화 소리 분리 (실험)'], ['tx', '무전 송신·잡음 장치 끄기 (실험)']];
   $('#plDiag2').innerHTML = ex.map(([k, n]) => `<div class="dg"><span style="width:auto;flex:1">${n}</span><button data-d="${k}" class="${DIAG.mute[k] ? 'on' : ''}">${DIAG.mute[k] ? '켜짐' : '끔'}</button></div>`).join('');
   $('#plDiag').innerHTML = L.map(d => { const lv = d.nodes.reduce((a, n) => a + diagLevel(n), 0), w = Math.min(100, Math.sqrt(lv / 0.06) * 100);
     return `<div class="dg"><span>${d.n}</span><div class="dm"><div style="width:${w.toFixed(0)}%;background:${w > 25 ? '#e0b46a' : '#7d8c5a'}"></div></div><button data-d="${d.k}" class="${DIAG.mute[d.k] ? 'on' : ''}">${DIAG.mute[d.k] ? '꺼짐' : '끄기'}</button></div>`; }).join('');
@@ -9722,7 +9742,7 @@ async function boot() {
   canvasEl.addEventListener('click', () => { if (state === 'spectate') specNext(); });
   $('#chatIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') chatSend(); else if (e.key === 'Escape') chatToggle(false); });
   // 디버그용: 주소 뒤에 #test 붙이면 컷씬 생략
-  window.__game = { DIAG, diagSources, tabToggle, renderTab, setVoiceMode, TABP, voiceChain, killPlayer, pgPose, pgPlace, blocked, losClear, PG, pgModel, updatePartygoer, JS, catchScare, setDiff, pickDiff, updateFlash, getFlash: () => FLASH, FLCFG, rebuildWorld, animateEntity, createHazmatAvatar, RH, groundY, rhSpots, lightAt, losClear, entTargets, pickWander, updateEntity, enterCab, exitCab, startPeek, toggleRadio, get RADIO() { return RADIO; }, VOICE, createOfficeWorker, createEntityModel, MP, ENT, NAV, findPath, spawnEntity, makeDecalAtlas, PROPS, SND, MAP, P, BACK, HOUSE, post, camera, get state() { return state; }, set state(v) { state = v; }, finishCutscene, runCutscene, setScene: (s) => { curScene = s; } };
+  window.__game = { TRACE, traceTop, voiceAttach, voiceTxStream, voiceDrop, DIAG, diagSources, tabToggle, renderTab, setVoiceMode, TABP, voiceChain, killPlayer, pgPose, pgPlace, blocked, losClear, PG, pgModel, updatePartygoer, JS, catchScare, setDiff, pickDiff, updateFlash, getFlash: () => FLASH, FLCFG, rebuildWorld, animateEntity, createHazmatAvatar, RH, groundY, rhSpots, lightAt, losClear, entTargets, pickWander, updateEntity, enterCab, exitCab, startPeek, toggleRadio, get RADIO() { return RADIO; }, VOICE, createOfficeWorker, createEntityModel, MP, ENT, NAV, findPath, spawnEntity, makeDecalAtlas, PROPS, SND, MAP, P, BACK, HOUSE, post, camera, get state() { return state; }, set state(v) { state = v; }, finishCutscene, runCutscene, setScene: (s) => { curScene = s; } };
   requestAnimationFrame(frame);
 }
 setTimeout(boot, 50);
