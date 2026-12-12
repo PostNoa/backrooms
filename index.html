@@ -184,9 +184,10 @@
   #tList { right: calc(15px + env(safe-area-inset-right)); top: 118px; width: 48px; height: 48px; font-size: 11px; }
   #plist .pcols { display: flex; gap: 22px; } #plist .pcl { flex: 1; min-width: 0; } #plist .pcr { flex: 1.1; min-width: 0; } #plist .pcr .psec:first-child { margin-top: 4px; }
   @media (max-width: 700px) { #plist .pcols { flex-direction: column; gap: 4px; } }
+  #plDiag2 .dg { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 4px; color: #e0b46a; }
   #plDiag .dg { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 4px; }
   #plDiag .dg span { width: 128px; color: #c9c19a; } #plDiag .dm { flex: 1; height: 6px; background: rgba(255,255,255,0.08); } #plDiag .dm div { height: 100%; }
-  #plist #plDiag button { background: rgba(0,0,0,0.35); color: #b9b183; border: 1px solid rgba(233,225,166,0.25); font-size: 11px; padding: 2px 8px; cursor: pointer; }
+  #plist #plDiag button, #plist #plDiag2 button { background: rgba(0,0,0,0.35); color: #b9b183; border: 1px solid rgba(233,225,166,0.25); font-size: 11px; padding: 2px 8px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -295,7 +296,7 @@
   <div class="psec">목소리 감도 <small class="pc">(3: 바꾸기)</small></div><div id="plSens"></div>
   <div id="plMeter"></div>
   <div id="plNs"></div>
-  <div class="psec">소리 진단 <small>쉬익 소리가 날 때 움직이는 막대를 찾아서 "끄기"로 확인 · <span class="pc">Esc로 마우스를 풀면 클릭 가능</span></small></div><div id="plDiag"></div></div></div>
+  <div class="psec">소리 진단 <small>쉬익 소리가 날 때 움직이는 막대를 찾아서 "끄기"로 확인 · <span class="pc">Esc로 마우스를 풀면 클릭 가능</span></small></div><div id="plDiag"></div><div id="plDiag2"></div><div id="plStat" style="font-size:11px;color:#8f8862;margin-top:6px"></div></div></div>
   <div class="pft"><span class="pc">Tab 닫기 · 게임은 계속 진행돼요</span><span class="mo">목록 버튼으로 닫기</span></div>
 </div></div>
 <div id="rotateNote" class="hidden">휴대폰을 가로로 돌려주세요</div>
@@ -8459,7 +8460,8 @@ function chatSend() {
 // ---------------------------------------------------------
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+  const rawDt = (now - last) / 1000, dt = Math.min(0.05, rawDt); last = now; T += dt;
+  DIAG.dt = lerp(DIAG.dt || 0.016, Math.min(1, rawDt), 0.05);
   updateTimers(dt);
   if (state === 'title') {
     const st = MAP.start, cx = st.x * CFG.cell + CFG.cell / 2, cz = st.z * CFG.cell + CFG.cell / 2;
@@ -9325,7 +9327,8 @@ function voiceAttach(id, st) {
   const g = c.createGain(); g.gain.value = 0;
   const an = c.createAnalyser(); an.fftSize = 512; src.connect(an); // 실제로 말소리가 오는지 (게이트 전)
   src.connect(hp).connect(lp).connect(pk).connect(ws).connect(comp).connect(g).connect(SND.master);
-  VOICE.rx.set(id, { el, src, g, an, st, buf: new Float32Array(512) });
+  if (DIAG.mute.webrtc) { src.disconnect(); }
+  VOICE.rx.set(id, { el, src, g, an, st, hp0: hp, buf: new Float32Array(512), _cut: !!DIAG.mute.webrtc });
 }
 function voiceDrop(id, keepCall) {
   const v = VOICE.rx.get(id); if (v) { try { v.g.disconnect(); v.src.disconnect(); v.el.srcObject = null; } catch (e) { /* 무시 */ } VOICE.rx.delete(id); }
@@ -9400,9 +9403,17 @@ function diagLevel(node) {
   node._an.getFloatTimeDomainData(node._ab); let q = 0; for (const v of node._ab) q += v * v; return Math.sqrt(q / node._ab.length);
 }
 function diagApply(d) { for (const n of d.nodes) { const m = !!DIAG.mute[d.k]; if (n._muted === m) continue; try { if (m) n.disconnect(SND.master); else n.connect(SND.master); n._muted = m; } catch (e) { /* 이미 연결/해제됨 */ } } }
+function diagExtra() { // 추가 실험: ① 게임 소리 전체 끄기 ② 음성 통화를 웹오디오에서 분리
+  try { SND.master.gain.setTargetAtTime(DIAG.mute.all ? 0 : 1, SND.now(), 0.05); } catch (e) { /* 무시 */ }
+  for (const v of VOICE.rx.values()) { const m = !!DIAG.mute.webrtc; if (v._cut === m) continue; try { if (m) v.src.disconnect(); else { v.src.connect(v.hp0); v.src.connect(v.an); } v._cut = m; } catch (e) { /* 무시 */ } }
+}
 function renderDiag() {
   if (!SND.ctx) return;
-  const L = diagSources(); L.forEach(diagApply);
+  const L = diagSources(); L.forEach(diagApply); diagExtra();
+  const c = SND.ctx, fps = Math.round(1 / Math.max(1e-3, DIAG.dt || 0.016)), ps = c.playoutStats;
+  $('#plStat').textContent = `오디오 ${c.sampleRate}Hz · 지연 ${(c.baseLatency * 1000 || 0).toFixed(0)}+${((c.outputLatency || 0) * 1000).toFixed(0)}ms · 화면 ${fps}fps` + (ps && ps.fallbackFramesEvents != null ? ` · 끊김 ${ps.fallbackFramesEvents}회` : '') + ` · 음성 연결 ${VOICE.rx.size}개`;
+  const ex = [['all', '게임 소리 전체 끄기 (실험)'], ['webrtc', '음성 통화 소리 분리 (실험)']];
+  $('#plDiag2').innerHTML = ex.map(([k, n]) => `<div class="dg"><span style="width:auto;flex:1">${n}</span><button data-d="${k}" class="${DIAG.mute[k] ? 'on' : ''}">${DIAG.mute[k] ? '켜짐' : '끔'}</button></div>`).join('');
   $('#plDiag').innerHTML = L.map(d => { const lv = d.nodes.reduce((a, n) => a + diagLevel(n), 0), w = Math.min(100, Math.sqrt(lv / 0.06) * 100);
     return `<div class="dg"><span>${d.n}</span><div class="dm"><div style="width:${w.toFixed(0)}%;background:${w > 25 ? '#e0b46a' : '#7d8c5a'}"></div></div><button data-d="${d.k}" class="${DIAG.mute[d.k] ? 'on' : ''}">${DIAG.mute[d.k] ? '꺼짐' : '끄기'}</button></div>`; }).join('');
 }
