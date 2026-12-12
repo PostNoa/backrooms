@@ -162,7 +162,7 @@
   /* ---- Tab 플레이어 목록 ---- */
   #plist { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-start; justify-content: center; padding-top: 7vh; pointer-events: none; }
   #plist.hidden { display: none; }
-  #plist .pbox { pointer-events: auto; width: min(520px, 92vw); max-height: 84vh; overflow-y: auto; background: rgba(12,11,6,0.86); border: 1px solid rgba(233,225,166,0.35); padding: 14px 18px 12px; color: #e9e1a6; font-family: sans-serif; }
+  #plist .pbox { pointer-events: auto; width: min(940px, 94vw); max-height: 84vh; overflow-y: auto; background: rgba(12,11,6,0.86); border: 1px solid rgba(233,225,166,0.35); padding: 14px 18px 12px; color: #e9e1a6; font-family: sans-serif; }
   #plist .phd { display: flex; justify-content: space-between; font-size: 15px; letter-spacing: .2em; border-bottom: 1px solid rgba(233,225,166,0.3); padding-bottom: 8px; margin-bottom: 4px; }
   #plist .pr { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 14px; }
   #plist .pr.me { background: rgba(233,225,166,0.07); }
@@ -182,6 +182,11 @@
   #plNs { font-size: 11px; color: #8f8862; margin-top: 6px; }
   #plist .pft { margin-top: 10px; font-size: 11px; color: #6f6a50; text-align: right; }
   #tList { right: calc(15px + env(safe-area-inset-right)); top: 118px; width: 48px; height: 48px; font-size: 11px; }
+  #plist .pcols { display: flex; gap: 22px; } #plist .pcl { flex: 1; min-width: 0; } #plist .pcr { flex: 1.1; min-width: 0; } #plist .pcr .psec:first-child { margin-top: 4px; }
+  @media (max-width: 700px) { #plist .pcols { flex-direction: column; gap: 4px; } }
+  #plDiag .dg { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 4px; }
+  #plDiag .dg span { width: 128px; color: #c9c19a; } #plDiag .dm { flex: 1; height: 6px; background: rgba(255,255,255,0.08); } #plDiag .dm div { height: 100%; }
+  #plist #plDiag button { background: rgba(0,0,0,0.35); color: #b9b183; border: 1px solid rgba(233,225,166,0.25); font-size: 11px; padding: 2px 8px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -285,11 +290,12 @@
 <div id="staticFx" class="hidden"></div>
 <div id="plist" class="hidden"><div class="pbox">
   <div class="phd"><span>플레이어</span><span id="plCount"></span></div>
-  <div id="plRows"></div>
+  <div class="pcols"><div class="pcl"><div id="plRows"></div></div><div class="pcr">
   <div class="psec">음성 방식</div><div id="plMode"></div>
   <div class="psec">목소리 감도 <small class="pc">(3: 바꾸기)</small></div><div id="plSens"></div>
   <div id="plMeter"></div>
   <div id="plNs"></div>
+  <div class="psec">소리 진단 <small>쉬익 소리가 날 때 움직이는 막대를 찾아서 "끄기"로 확인 · <span class="pc">Esc로 마우스를 풀면 클릭 가능</span></small></div><div id="plDiag"></div></div></div>
   <div class="pft"><span class="pc">Tab 닫기 · 게임은 계속 진행돼요</span><span class="mo">목록 버튼으로 닫기</span></div>
 </div></div>
 <div id="rotateNote" class="hidden">휴대폰을 가로로 돌려주세요</div>
@@ -9373,8 +9379,33 @@ function tabToggle(v) {
 }
 function setVoiceMode(m) { VOICE.mode = m; voiceSave(); renderTab(true); mpSys(m === 'ptt' ? '음성: 누르면 말하기 (좌클릭 누르는 동안)' : '음성: 계속 말하기 (무전기를 꺼내 두면 말할 때 자동 송신)'); }
 function setVoiceSens(n) { VOICE.sens = n; voiceSave(); renderTab(true); }
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); });
-document.addEventListener('touchend', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; e.preventDefault(); if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); if (b.dataset.d) { DIAG.mute[b.dataset.d] = !DIAG.mute[b.dataset.d]; renderTab(true); } });
+document.addEventListener('touchend', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; e.preventDefault(); if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); if (b.dataset.d) { DIAG.mute[b.dataset.d] = !DIAG.mute[b.dataset.d]; renderTab(true); } });
+// ---- 소리 진단: 소리 출처마다 음량 막대 + 끄기 버튼 (쉬익 소리의 원인을 찾기 위함)
+const DIAG = { mute: {} };
+function diagSources() {
+  const av = [...MP.players.values()].map(r => r.avatar && r.avatar.pn).filter(Boolean);
+  return [
+    { k: 'buzz', n: '전등 소리', nodes: [SND.humGain] },
+    { k: 'bg', n: '기계 웅웅', nodes: [SND.bgGain] },
+    { k: 'tv', n: 'TV 지지직', nodes: [SND.staticGain] },
+    { k: 'room', n: '공간 공기 소리', nodes: [SND.roomGain] },
+    { k: 'rstat', n: '무전 잡음', nodes: VOICE.staticG ? [VOICE.staticG] : [] },
+    { k: 'rx', n: '상대 무전 목소리', nodes: [...VOICE.rx.values()].map(v => v.g) },
+    { k: 'av', n: '다른 사람 발소리·숨', nodes: av },
+  ].map(d => ({ ...d, nodes: d.nodes.filter(Boolean) }));
+}
+function diagLevel(node) {
+  if (!node._an) { node._an = SND.ctx.createAnalyser(); node._an.fftSize = 512; node._ab = new Float32Array(512); node.connect(node._an); }
+  node._an.getFloatTimeDomainData(node._ab); let q = 0; for (const v of node._ab) q += v * v; return Math.sqrt(q / node._ab.length);
+}
+function diagApply(d) { for (const n of d.nodes) { const m = !!DIAG.mute[d.k]; if (n._muted === m) continue; try { if (m) n.disconnect(SND.master); else n.connect(SND.master); n._muted = m; } catch (e) { /* 이미 연결/해제됨 */ } } }
+function renderDiag() {
+  if (!SND.ctx) return;
+  const L = diagSources(); L.forEach(diagApply);
+  $('#plDiag').innerHTML = L.map(d => { const lv = d.nodes.reduce((a, n) => a + diagLevel(n), 0), w = Math.min(100, Math.sqrt(lv / 0.06) * 100);
+    return `<div class="dg"><span>${d.n}</span><div class="dm"><div style="width:${w.toFixed(0)}%;background:${w > 25 ? '#e0b46a' : '#7d8c5a'}"></div></div><button data-d="${d.k}" class="${DIAG.mute[d.k] ? 'on' : ''}">${DIAG.mute[d.k] ? '꺼짐' : '끄기'}</button></div>`; }).join('');
+}
 function renderTab(force) {
   if (!TABP.open) return;
   TABP.t -= 1; if (!force && TABP.t > 0) return; TABP.t = 6; // 몇 프레임마다 갱신
@@ -9391,6 +9422,7 @@ function renderTab(force) {
   $('#plSens').innerHTML = ['낮음', '보통', '높음'].map((a, i) => `<button data-s="${i}" class="${VOICE.sens === i ? 'on' : ''}">${a}</button>`).join('');
   const lvP = Math.min(100, VOICE.lv / 0.08 * 100), th = VAD_THR[VOICE.sens] / 0.08 * 100;
   $('#plMeter').innerHTML = `<div class="bar" style="width:${lvP.toFixed(0)}%;background:${VOICE.lv > VAD_THR[VOICE.sens] ? '#9be07a' : '#666'}"></div><div class="th" style="left:${th.toFixed(0)}%"></div>`;
+  renderDiag();
   $('#plNs').textContent = VOICE.mic ? `마이크: ${VOICE.ns}` + (VOICE.mode === 'open' && !(RADIO && RADIO.want) ? ' · 무전기(F)를 꺼내야 송신돼요' : '') : '마이크: 아직 안 켜짐 (F로 무전기를 꺼내면 켜져요)';
 }
 
@@ -9679,7 +9711,7 @@ async function boot() {
   canvasEl.addEventListener('click', () => { if (state === 'spectate') specNext(); });
   $('#chatIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') chatSend(); else if (e.key === 'Escape') chatToggle(false); });
   // 디버그용: 주소 뒤에 #test 붙이면 컷씬 생략
-  window.__game = { tabToggle, renderTab, setVoiceMode, TABP, voiceChain, killPlayer, pgPose, pgPlace, blocked, losClear, PG, pgModel, updatePartygoer, JS, catchScare, setDiff, pickDiff, updateFlash, getFlash: () => FLASH, FLCFG, rebuildWorld, animateEntity, createHazmatAvatar, RH, groundY, rhSpots, lightAt, losClear, entTargets, pickWander, updateEntity, enterCab, exitCab, startPeek, toggleRadio, get RADIO() { return RADIO; }, VOICE, createOfficeWorker, createEntityModel, MP, ENT, NAV, findPath, spawnEntity, makeDecalAtlas, PROPS, SND, MAP, P, BACK, HOUSE, post, camera, get state() { return state; }, set state(v) { state = v; }, finishCutscene, runCutscene, setScene: (s) => { curScene = s; } };
+  window.__game = { DIAG, diagSources, tabToggle, renderTab, setVoiceMode, TABP, voiceChain, killPlayer, pgPose, pgPlace, blocked, losClear, PG, pgModel, updatePartygoer, JS, catchScare, setDiff, pickDiff, updateFlash, getFlash: () => FLASH, FLCFG, rebuildWorld, animateEntity, createHazmatAvatar, RH, groundY, rhSpots, lightAt, losClear, entTargets, pickWander, updateEntity, enterCab, exitCab, startPeek, toggleRadio, get RADIO() { return RADIO; }, VOICE, createOfficeWorker, createEntityModel, MP, ENT, NAV, findPath, spawnEntity, makeDecalAtlas, PROPS, SND, MAP, P, BACK, HOUSE, post, camera, get state() { return state; }, set state(v) { state = v; }, finishCutscene, runCutscene, setScene: (s) => { curScene = s; } };
   requestAnimationFrame(frame);
 }
 setTimeout(boot, 50);
