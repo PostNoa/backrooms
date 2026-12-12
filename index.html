@@ -296,7 +296,7 @@
   <div class="psec">목소리 감도 <small class="pc">(3: 바꾸기)</small></div><div id="plSens"></div>
   <div id="plMeter"></div>
   <div id="plNs"></div>
-  <div class="psec">소리 진단 <small>쉬익 소리가 날 때 움직이는 막대를 찾아서 "끄기"로 확인 · <span class="pc">Esc로 마우스를 풀면 클릭 가능</span></small></div><div id="plDiag"></div><div id="plDiag2"></div><div id="plTrace" style="font:11px monospace;color:#c9c19a;margin-top:8px;line-height:1.5"></div><div id="plStat" style="font-size:11px;color:#8f8862;margin-top:6px"></div></div></div>
+</div></div>
   <div class="pft"><span class="pc">Tab 닫기 · 게임은 계속 진행돼요</span><span class="mo">목록 버튼으로 닫기</span></div>
 </div></div>
 <div id="rotateNote" class="hidden">휴대폰을 가로로 돌려주세요</div>
@@ -6466,16 +6466,6 @@ const SND = {
     let c; try { c = new AC({ latencyHint: 'playback' }); } catch (e) { c = new AC(); } // 버퍼를 넉넉히 → 렉 걸릴 때 지직거림 방지
     this.ctx = c;
     this.master = c.createGain(); this.master.gain.value = 0.9;
-    // 진단용: master/잔향에 연결되는 모든 소리를 출처(함수 이름)와 함께 기록 → Tab 화면에서 가장 큰 소리 순으로 보여 줌
-    try { const orig = AudioNode.prototype.connect, S = this; TRACE.list = [];
-      AudioNode.prototype.connect = function (dst, ...rest) {
-        if ((dst === S.master || dst === S.verb) && TRACE.list.length < 400 && !this._tr) {
-          const st = (new Error().stack || '').split('\n').slice(2).map(l => (l.match(/at (?:Object\.|new )?([\w$.]+)/) || [])[1]).filter(n => n && !/^(connect|Array|forEach)$/.test(n));
-          this._tr = { name: st.slice(0, 3).join(' ← ') || '?', to: dst === S.master ? '' : ' (잔향)', t: performance.now() }; TRACE.list.push(this);
-        }
-        return orig.call(this, dst, ...rest);
-      };
-    } catch (e) { /* 무시 */ }
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
     this.master.connect(comp); comp.connect(c.destination);
     const len = c.sampleRate * 2, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
@@ -9369,13 +9359,13 @@ function voiceTick(dt) {
     if (r.id === MP.id) continue;
     const d = Math.hypot((r.ax ?? r.x) - P.x, (r.az ?? r.z) - P.z), gone = r.dead || r.escaped;
     if (!gone && d < VOICE.range) inR++;
-    const on = !gone && r.rad && (spec || d < VOICE.range);
+    const on = !!(!gone && r.rad && (spec || d < VOICE.range)); // 꼭 true/false로 (r.rad가 숫자 0이면 0 ≠ false라서 매 프레임 '치직'이 울렸음)
     const edge = spec ? 0 : clamp((d - VOICE.range * 0.75) / (VOICE.range * 0.25), 0, 1);
     const v = VOICE.rx.get(r.id); if (v) v.g.gain.setTargetAtTime(on ? 2.0 * (1 - edge * 0.6) : 0, t, 0.05); // 무전 목소리
     let rl = 0; if (v && on) { v.an.getFloatTimeDomainData(v.buf); let q = 0; for (const x of v.buf) q += x * x; rl = Math.sqrt(q / v.buf.length); }
     r.vlv = rl;
     if (on) { names.push(r.name); stat += (rl > 0.004 ? 0.004 : 0.0015) + edge * 0.04; } // 잡음은 아주 살짝, 멀수록 지직
-    const was = VOICE.wasRx.get(r.id) || false; if (was !== on) { VOICE.wasRx.set(r.id, on); SND.squelch(on); }
+    const was = !!VOICE.wasRx.get(r.id); if (was !== on) { VOICE.wasRx.set(r.id, on); SND.squelch(on); }
   }
   VOICE.inRange = inR; VOICE.rxName = names.join(', ');
   VOICE.staticG.gain.setTargetAtTime(Math.min(0.06, stat), t, 0.08);
@@ -9426,8 +9416,8 @@ function diagExtra() { // 추가 실험: ① 게임 소리 전체 끄기 ② 음
   if (VOICE.dest && VOICE._txCut !== !!DIAG.mute.tx) { const m = !!DIAG.mute.tx; try { if (m) { VOICE.txGain.disconnect(); VOICE.noiseSrc.disconnect(); VOICE.dest.stream.getTracks().forEach(t => { t.enabled = false; }); } else { VOICE.txGain.connect(VOICE.dest); VOICE.noiseSrc.connect(VOICE.staticG.__bp || VOICE.staticG); VOICE.dest.stream.getTracks().forEach(t => { t.enabled = true; }); } VOICE._txCut = m; } catch (e) { /* 무시 */ } }
   for (const v of VOICE.rx.values()) { const m = !!DIAG.mute.webrtc; if (v._cut === m) continue; try { if (m) v.src.disconnect(); else { v.src.connect(v.hp0); v.src.connect(v.an); } v._cut = m; } catch (e) { /* 무시 */ } }
 }
-function renderDiag() {
-  if (!SND.ctx) return;
+function renderDiag() { // 진단 화면(현재는 숨김). 필요하면 template에 #plDiag 등을 다시 넣으면 됨
+  if (!SND.ctx || !$('#plDiag')) return;
   const L = diagSources(); L.forEach(diagApply); diagExtra();
   const c = SND.ctx, fps = Math.round(1 / Math.max(1e-3, DIAG.dt || 0.016)), ps = c.playoutStats;
   $('#plStat').textContent = `오디오 ${c.sampleRate}Hz · 지연 ${(c.baseLatency * 1000 || 0).toFixed(0)}+${((c.outputLatency || 0) * 1000).toFixed(0)}ms · 화면 ${fps}fps` + (ps && ps.fallbackFramesEvents != null ? ` · 끊김 ${ps.fallbackFramesEvents}회` : '') + ` · 음성 연결 ${VOICE.rx.size}개`;
