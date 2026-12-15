@@ -5019,7 +5019,11 @@ const CFG = {
   leanAngle: 0.2,      // Q/E 기울이기 각도(rad)
 };
 
-const $ = (s) => document.querySelector(s);
+const $ = (s) => { // 자주 쓰는 화면 요소는 한 번 찾아 두고 재사용
+  const c = $.c || ($.c = new Map()); let e = c.get(s);
+  if (!e || !e.isConnected) { e = document.querySelector(s); if (e) c.set(s, e); }
+  return e;
+};
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -5600,7 +5604,6 @@ function propLight(px, pz) { return HARD ? 0.7 : 0.05 + 0.8 * lightAt(px, 1.0, p
 function makePropAtlas() {
   const SZ = 512, c = mkCanvas(SZ * 4, SZ * 2), x = c.getContext('2d');
   const slot = (i, fn) => { x.save(); x.translate((i % 4) * SZ, Math.floor(i / 4) * SZ); x.beginPath(); x.rect(0, 0, SZ, SZ); x.clip(); fn(); x.restore(); };
-  const noise = (amt) => { const ox = 0, d = x.getImageData(0, 0, SZ * 4, SZ * 2); return d; };
   slot(0, () => { x.fillStyle = 'rgb(205,205,205)'; x.fillRect(0, 0, SZ, SZ);
     for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(70,70,70,${0.05 + Math.random() * 0.2})`; x.lineWidth = 1 + Math.random() * 3; x.beginPath(); let y = Math.random() * SZ; x.moveTo(0, y); for (let k = 0; k <= 16; k++) x.lineTo(k * 32, y + Math.sin(k * 0.7 + i) * 4 + (Math.random() - 0.5) * 2); x.stroke(); }
     for (let i = 0; i < 4; i++) { x.strokeStyle = 'rgba(60,60,60,0.35)'; x.lineWidth = 2; x.beginPath(); x.ellipse(Math.random() * SZ, Math.random() * SZ, 20 + Math.random() * 20, 6 + Math.random() * 5, 0, 0, 7); x.stroke(); } });
@@ -5773,7 +5776,7 @@ const PROP_DEFS = {
   } },
   ladderLean: { w: 0.55, d: 0.6, build(add) {
     for (const lx of [-0.22, 0.22]) add(BOX(0.045, 2.3, 0.06), 0xa8a8a0, lx, 1.12, 0.05, -0.24, 0, 0, 'metal');
-    for (let k = 0; k < 7; k++) { const y = 0.25 + k * 0.3, z = 0.05 + Math.sin(-0.24) * -(y - 1.12) * -1; add(BOX(0.44, 0.03, 0.035), 0x989890, 0, y, 0.05 + (1.12 - y) * Math.tan(0.24), 0, 0, 0, 'metal'); }
+    for (let k = 0; k < 7; k++) { const y = 0.25 + k * 0.3; add(BOX(0.44, 0.03, 0.035), 0x989890, 0, y, 0.05 + (1.12 - y) * Math.tan(0.24), 0, 0, 0, 'metal'); }
   } },
   table: { w: 1.05, d: 0.75, build(add) {
     add(BOX(1.0, 0.04, 0.7), 0x8e7454, 0, 0.73, 0, 0, 0, 0, 'wood');
@@ -5804,7 +5807,6 @@ function buildProp(mg, type, base, L, r2) {
   } else def.build(add, r2);
 }
 // 넓은 공간 가운데 가구 더미
-const PILE_ITEMS = ['armchair', 'sofa', 'woodChair', 'woodChair', 'woodChair', 'chair', 'cabinet', 'dresser', 'table', 'boxes', 'tv', 'floorLamp', 'bookshelf', 'mattressLean', 'desk', 'woodChair', 'armchair'];
 function buildPile(mg, cx, cz, r2) {
   const L = propLight(cx, cz);
   const put = (type, x, y, z, rx, ry, rz) => buildProp(mg, type, trsM(cx + x, y, cz + z, rx, ry, rz), L, r2);
@@ -5833,7 +5835,7 @@ function buildPile(mg, cx, cz, r2) {
   regBox({ x0: cx - 1.75, x1: cx + 1.75, z0: cz - 1.75, z1: cz + 1.75, kind: 'prop' });
 }
 function placeProps(sc) {
-  const { N, C, S, vW, hW, start, exit } = MAP;
+  const { N, C, S, vW, hW, start } = MAP;
   const r2 = mulberry32(CFG.seed + 77);
   const pickT = () => { let r = r2() * PROP_SUM; for (const [k, w] of PROP_W) if ((r -= w) < 0) return k; return 'boxes'; };
   const mg = new Merger();
@@ -5845,7 +5847,7 @@ function placeProps(sc) {
   for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(r4() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
   for (const [px, pz] of cand) {
     if (piles.length >= 40) break;
-    const sx = start.x * C + C / 2, sz = start.z * C + C / 2, ex = exit.cx * C + C / 2, ez = exit.cz * C + C / 2;
+    const sx = start.x * C + C / 2, sz = start.z * C + C / 2;
     if (Math.hypot(px - sx, pz - sz) < 14 || [...MAP.exits, ...MAP.fakes].some(d => Math.hypot(px - (d.cx * C + C / 2), pz - (d.cz * C + C / 2)) < 10)) continue;
     if (piles.some(p => Math.hypot(p[0] - px, p[1] - pz) < 22)) continue;
     if (MAP.vr && Math.abs(px - MAP.vr.cx) < 10 && Math.abs(pz - MAP.vr.cz) < 10) continue;
@@ -6110,7 +6112,7 @@ function buildBackrooms() {
   sc.background = fogCol;
   sc.fog = new THREE.FogExp2(fogCol, HARD ? 0.045 : 0.024);
   WORLD_HARD = HARD;
-  const { S, boxes, lights, N } = MAP, H = CFG.wallH;
+  const { S, boxes, lights } = MAP, H = CFG.wallH;
   computeExitDist();
   placeProps(sc);
   buildCabinets(sc);
@@ -6213,7 +6215,7 @@ function buildExit(sc, ex = MAP.exit, fake = false) {
   add(new THREE.BoxGeometry(0.05, 0.05, 0.05), barMat, 0.38, 1.0, 0.07);
   const signTex = mkTex(makeExitSign(), true, false);
   const signMat = new THREE.MeshBasicMaterial({ map: signTex, color: new THREE.Color(3.2, 3.2, 3.2) });
-  const sign = add(new THREE.BoxGeometry(0.52, 0.19, 0.05), signMat, 0, 2.45, 0.05);
+  add(new THREE.BoxGeometry(0.52, 0.19, 0.05), signMat, 0, 2.45, 0.05);
   const gl = new THREE.PointLight(0x40ff80, 2.5, 6, 2); gl.position.set(0, 2.3, 0.5); g.add(gl);
   g.position.set(ex.px, 0, ex.pz);
   g.rotation.y = Math.atan2(ex.nx, ex.nz);
@@ -6227,124 +6229,15 @@ function buildExit(sc, ex = MAP.exit, fake = false) {
 //  * 나중에 블렌더 모델로 교체할 때 이 함수만 바꾸면 됨
 //    (GLTFLoader로 불러와서 같은 이름의 파츠/본을 연결)
 // ---------------------------------------------------------
-function createOfficeWorker() {
+function createOfficeWorker() { // 컷신의 정장 남자 (Blender로 만든 GLB) + 서류가방
   const M = (c, r = 0.8, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
-  const suit = M(0x252b3a, 0.78), suitD = M(0x1c2130, 0.8), shirt = M(0xe9e8e2, 0.7), tie = M(0x6a1f2b, 0.5), skin = M(0xd6a587, 0.62),
-    hair = M(0x17120e, 0.85), shoe = M(0x0e0e0e, 0.3, 0.1), sole = M(0x2a2420, 0.9), bagM = M(0x2a1d15, 0.5, 0.1), metal = M(0xb0a070, 0.3, 0.9),
-    eyeW = M(0xf0eee8, 0.3), eyeP = M(0x1a1410, 0.2), lip = M(0xb67c6a, 0.6);
-  const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; return m; };
-  const cap = (r, len, mat, seg = 8) => mesh(new THREE.CapsuleGeometry(r, len, 3, seg), mat);
-  const sph = (r, mat, s = 10) => mesh(new THREE.SphereGeometry(r, s, Math.max(6, s - 2)), mat);
-  const box = (w, h, d, mat) => mesh(new THREE.BoxGeometry(w, h, d), mat);
-  const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
-  const G = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  const HIP = 0.95;
-  const root = new THREE.Group(), body = G(root);
-  // 다리: 엉덩이-무릎-발목-발끝 관절
-  const mkLeg = (sx) => {
-    const hip = G(body, sx * 0.1, HIP, 0);
-    hip.add(at(cap(0.082, 0.3, suit), 0, -0.22, 0));
-    const knee = G(hip, 0, -0.46, 0);
-    knee.add(at(sph(0.07, suit), 0, 0, 0.005));
-    knee.add(at(cap(0.066, 0.3, suit), 0, -0.21, 0));
-    knee.add(at(cap(0.072, 0.02, suitD), 0, -0.37, 0)); // 바짓단
-    const ankle = G(knee, 0, -0.43, 0);
-    const foot = G(ankle, 0, 0, 0);
-    foot.add(at(box(0.1, 0.07, 0.17, shoe), 0, -0.02, 0.01));
-    const toe = G(foot, 0, -0.03, 0.095);
-    toe.add(at(box(0.1, 0.06, 0.1, shoe), 0, 0.005, 0.04));
-    toe.add(at(box(0.104, 0.015, 0.105, sole), 0, -0.03, 0.04));
-    foot.add(at(box(0.104, 0.02, 0.18, sole), 0, -0.06, 0.01));
-    return { hip, knee, ankle, foot, toe };
-  };
-  const legL = mkLeg(1), legR = mkLeg(-1);
-  // 몸통: 골반-허리-가슴 관절
-  const torso = G(body, 0, HIP, 0);
-  torso.add(at(box(0.36, 0.16, 0.22, suit), 0, 0.03, 0));
-  torso.add(at(box(0.38, 0.04, 0.23, M(0x111111, 0.4)), 0, 0.1, 0));
-  torso.add(at(box(0.05, 0.035, 0.01, metal), 0, 0.1, 0.118));
-  const spine = G(torso, 0, 0.1, 0);
-  spine.add(at(cap(0.15, 0.1, suit, 10), 0, 0.1, 0)).scale.set(1.25, 1, 0.82);
-  const chest = G(spine, 0, 0.2, 0);
-  chest.add(at(cap(0.17, 0.12, suit, 10), 0, 0.12, 0)).scale.set(1.35, 1, 0.8);
-  // 셔츠, 넥타이, 라펠, 단추, 주머니
-  chest.add(at(box(0.12, 0.26, 0.01, shirt), 0, 0.15, 0.135));
-  const tieM = at(box(0.05, 0.3, 0.012, tie), 0, 0.08, 0.142); chest.add(tieM);
-  chest.add(at(box(0.04, 0.035, 0.02, tie), 0, 0.27, 0.14));
-  for (const sx of [-1, 1]) {
-    const lap = at(box(0.08, 0.26, 0.015, suitD), sx * 0.075, 0.15, 0.138); lap.rotation.z = sx * -0.28; chest.add(lap);
-    chest.add(at(box(0.09, 0.012, 0.01, suitD), sx * 0.12, -0.12, 0.142)); // 주머니
-  }
-  for (const y of [-0.02, -0.12]) chest.add(at(mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.006, 8), M(0x0a0a0a, 0.3)), 0.0, y, 0.14)).rotation.x = Math.PI / 2;
-  chest.add(at(box(0.18, 0.05, 0.17, shirt), 0, 0.29, 0));
-  // 팔: 어깨-팔꿈치-손목-손가락 관절
-  const mkArm = (sx) => {
-    const sh = G(chest, sx * 0.25, 0.24, 0);
-    sh.add(at(sph(0.075, suit), 0, 0, 0));
-    sh.add(at(cap(0.06, 0.2, suit), 0, -0.15, 0));
-    const el = G(sh, 0, -0.3, 0);
-    el.add(at(sph(0.057, suit), 0, 0, 0));
-    el.add(at(cap(0.052, 0.18, suit), 0, -0.13, 0));
-    el.add(at(mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 10), shirt), 0, -0.27, 0));
-    const hand = G(el, 0, -0.29, 0);
-    hand.add(at(box(0.075, 0.09, 0.035, skin), 0, -0.05, 0));
-    const fingers = G(hand, 0, -0.095, 0);
-    for (let k = 0; k < 4; k++) { const f = at(cap(0.009, 0.05, skin, 5), (k - 1.5) * 0.018, -0.03, 0); fingers.add(f); }
-    const thumb = G(hand, sx * 0.04, -0.035, 0.012); thumb.add(at(cap(0.01, 0.035, skin, 5), 0, -0.025, 0)); thumb.rotation.z = sx * 0.5;
-    return { sh, el, hand, fingers, thumb };
-  };
-  const armL = mkArm(1), armR = mkArm(-1);
-  // 목/머리: 목-머리 관절, 얼굴
-  const neckG = G(chest, 0, 0.28, 0);
-  neckG.add(at(mesh(new THREE.CylinderGeometry(0.05, 0.058, 0.1, 10), skin), 0, 0.04, 0));
-  const head = G(neckG, 0, 0.08, 0);
-  const skull = at(sph(0.112, skin, 16), 0, 0.12, 0); skull.scale.set(0.92, 1.12, 1.0); head.add(skull);
-  head.add(at(sph(0.08, skin, 12), 0, 0.05, 0.03)).scale.set(1.05, 0.9, 1.05); // 턱
-  const hr = at(sph(0.12, hair, 16), 0, 0.165, -0.012); hr.scale.set(0.96, 0.85, 1.04); head.add(hr);
-  head.add(at(box(0.2, 0.06, 0.05, hair), 0, 0.2, 0.075)); // 앞머리
-  for (const sx of [-1, 1]) {
-    head.add(at(sph(0.016, eyeW, 8), sx * 0.04, 0.14, 0.098));
-    head.add(at(sph(0.008, eyeP, 6), sx * 0.04, 0.14, 0.112));
-    const brow = at(box(0.042, 0.009, 0.012, hair), sx * 0.042, 0.168, 0.104); brow.rotation.z = sx * -0.12; head.add(brow);
-    head.add(at(sph(0.025, skin, 8), sx * 0.108, 0.12, 0)).scale.set(0.5, 1, 0.8); // 귀
-  }
-  head.add(at(box(0.022, 0.045, 0.03, skin), 0, 0.11, 0.115)); // 코
-  head.add(at(box(0.045, 0.008, 0.01, lip), 0, 0.065, 0.11)); // 입
-  // 서류가방 (오른손)
+  const bagM = M(0x2a1d15, 0.5, 0.1), metal = M(0xb0a070, 0.3, 0.9);
+  const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.castShadow = true; m.receiveShadow = true; m.position.set(x, y, z); return m; };
   const bag = new THREE.Group();
-  bag.add(at(box(0.4, 0.29, 0.09, bagM), 0, -0.18, 0)); bag.add(at(box(0.12, 0.03, 0.03, bagM), 0, -0.02, 0)); bag.add(at(box(0.05, 0.03, 0.1, metal), 0, -0.06, 0));
-  bag.position.y = -0.1; armR.hand.add(bag);
-  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
-
-  root.scale.setScalar(0.75); // 플레이어 키 75%
-  if (SUIT_GLTF) { // Blender로 새로 만든 정장 남자
-    const g = SUIT_GLTF; SUIT_GLTF = null;
-    const gch = humanoidFromGLB(g, 0.75);
-    gch.armR.hand.remove(gch.bag); bag.parent.remove(bag); gch.armR.hand.add(bag); gch.bag = bag;
-    return gch;
-  }
-  const ch = { root, body, torso, spine, chest, head, neck: neckG, legL, legR, armL, armR, bag };
-  // 걷기: 발뒤꿈치 착지 → 체중 이동 → 발끝 차기 / 골반 회전, 팔은 반대로
-  ch.walk = (ph, amt) => {
-    const R = clamp(amt - 1, 0, 1), A = Math.min(1, amt);
-    for (const [leg, p] of [[legL, ph], [legR, ph + Math.PI]]) {
-      const s = Math.sin(p), c = Math.cos(p);
-      leg.hip.rotation.x = -s * lerp(0.42, 0.75, R) * A;
-      leg.knee.rotation.x = (0.06 + lerp(0.75, 1.3, R) * Math.pow(Math.max(0, c), 1.4) + 0.12 * Math.max(0, Math.sin(2 * p - 1.2)) * (s < 0 ? 0 : 1)) * A;
-      leg.ankle.rotation.x = (0.3 * Math.max(0, -Math.sin(p + 0.6)) - 0.18 * Math.max(0, c)) * A;
-      leg.toe.rotation.x = -0.35 * Math.max(0, -Math.sin(p + 0.3)) * Math.max(0, -c) * A;
-    }
-    const s = Math.sin(ph);
-    body.position.y = (-0.025 + Math.cos(2 * ph) * 0.02) * A;
-    torso.rotation.y = s * 0.1 * A; torso.rotation.z = s * 0.03 * A;
-    spine.rotation.y = -s * 0.12 * A; chest.rotation.x = 0.03 * A + R * 0.15;
-    head.rotation.y = s * 0.05 * A;
-    const bagArm = ch.bag.parent === armR.hand;
-    armL.sh.rotation.x = s * lerp(0.35, 0.8, R) * A; armR.sh.rotation.x = -s * (bagArm ? 0.12 : lerp(0.35, 0.8, R)) * A;
-    armL.el.rotation.x = -(0.15 + Math.max(0, s) * 0.25 + R * 0.9) * A; armR.el.rotation.x = -(bagArm ? 0.05 : 0.15 + Math.max(0, -s) * 0.25 + R * 0.9) * A;
-    armL.sh.rotation.z = 0.04 * A; armR.sh.rotation.z = -0.04 * A;
-    armL.fingers.rotation.x = armR.fingers.rotation.x = 0.4 + R * 0.6;
-  };
+  bag.add(box(0.4, 0.29, 0.09, bagM, 0, -0.18, 0), box(0.12, 0.03, 0.03, bagM, 0, -0.02, 0), box(0.05, 0.03, 0.1, metal, 0, -0.06, 0));
+  bag.position.y = -0.1;
+  const ch = SUIT_GLTF ? humanoidFromGLB(SUIT_GLTF, 0.75) : humanoidFromGLB(HAZ_POOL.pop(), 0.74); SUIT_GLTF = null; // 정장 GLB가 없으면 방호복으로 대신
+  ch.armR.hand.remove(ch.bag); ch.armR.hand.add(bag); ch.bag = bag;
   return ch;
 }
 
@@ -6898,7 +6791,6 @@ function skipAll() { const ts = timers; timers = []; ts.forEach(t => t.rej(new S
 // ---------------------------------------------------------
 // 상태 / 입력
 // ---------------------------------------------------------
-const TRACE = { list: [] };
 let state = 'loading', curScene = null, T = 0, playStart = 0, playTime = 0;
 const ENT_DELAY = 60; // 엔티티 등장까지 걸리는 플레이 시간(초)
 let HARD = false, WORLD_HARD = false; // 하드 모드: 어둡고 손전등 (멀티에서 호스트가 고름)
@@ -7421,157 +7313,8 @@ function findPath(sx, sz, tx, tz, maxExp = 120000) {
   return path;
 }
 
-// ---- 모델
-function makeSkinTex() { // 참고 이미지: 차가운 회보라빛, 얼룩덜룩, 주름/때
-  const S = 512, c = mkCanvas(S, S), x = c.getContext('2d');
-  x.fillStyle = 'rgb(116,104,106)'; x.fillRect(0, 0, S, S);
-  for (let i = 0; i < 140; i++) blob(x, Math.random() * S, Math.random() * S, 8 + Math.random() * 50, ['74,62,68', '92,80,84', '150,138,138', '60,52,54', '128,110,104'][i % 5], 0.32, S, S);
-  for (let i = 0; i < 4000; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '40,30,34' : '170,160,158'},${Math.random() * 0.28})`; x.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 3, 1 + Math.random() * 3); } // 모공, 반점
-  for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(40,30,34,${0.12 + Math.random() * 0.25})`; x.lineWidth = 0.8 + Math.random() * 1.5; x.beginPath(); const yy = Math.random() * S, xx = Math.random() * S; x.moveTo(xx, yy); x.bezierCurveTo(xx + 30, yy + (Math.random() - 0.5) * 10, xx + 60, yy + (Math.random() - 0.5) * 10, xx + 90 + Math.random() * 60, yy + (Math.random() - 0.5) * 8); x.stroke(); } // 주름
-  for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(50,50,70,${0.12 + Math.random() * 0.2})`; x.lineWidth = 1; x.beginPath(); let px = Math.random() * S, py = Math.random() * S; x.moveTo(px, py); for (let k = 0; k < 6; k++) { px += (Math.random() - 0.5) * 30; py += 8 + Math.random() * 18; x.lineTo(px, py); } x.stroke(); } // 핏줄
-  addNoise(x, S, S, 30, 0);
-  return mkTex(c);
-}
-function makeHairTex() { // 머리카락 다발 (가닥 사이가 비치는 투명 텍스처)
-  const W = 128, H = 512, c = mkCanvas(W, H), x = c.getContext('2d');
-  for (let i = 0; i < 90; i++) {
-    const x0 = Math.random() * W, len = H * (0.55 + Math.random() * 0.45), w = 1 + Math.random() * 2.5, wav = (Math.random() - 0.5) * 14;
-    x.strokeStyle = `rgba(${10 + Math.random() * 14},${8 + Math.random() * 10},${6 + Math.random() * 8},${0.75 + Math.random() * 0.25})`; x.lineWidth = w;
-    x.beginPath(); x.moveTo(x0, 0); x.bezierCurveTo(x0 + wav, len * 0.35, x0 - wav, len * 0.7, x0 + wav * 0.5, len); x.stroke();
-  }
-  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(12,10,8,0.9)'); g.addColorStop(0.25, 'rgba(12,10,8,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.25);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-// 참고 이미지 기반: 살찐 거구, 굽은 등, 처진 배, 길게 늘어진 팔, 얼굴을 덮는 긴 생머리
-function createEntityModel() {
-  if (ENT_GLTF) return createEntityModelGLB();
-  const skinTex = makeSkinTex(), hairTex = makeHairTex();
-  const skin = new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.78, color: 0xc8c2c4 });
-  const dark = new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.7, color: 0xa09a9c });
-  const nail = new THREE.MeshStandardMaterial({ color: 0x4a3c36, roughness: 0.4 });
-  const hairM = new THREE.MeshStandardMaterial({ map: hairTex, color: 0x8a8480, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.35 });
-  const hairS = new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 0.85, side: THREE.DoubleSide });
-  for (const m of [skin, dark, nail, hairM, hairS]) { m.lightMap = WHITE1; m.lightMapIntensity = Math.PI; }
-  const mesh = (geo, mat) => new THREE.Mesh(geo, mat);
-  const sph = (r, mat, s = 14) => mesh(new THREE.SphereGeometry(r, s, Math.max(8, s - 3)), mat);
-  const limb = (r1, r2, len, mat) => { const g = new THREE.Group(); const c = mesh(new THREE.CylinderGeometry(r1, r2, len, 14), mat); c.position.y = -len / 2; g.add(c); const b = sph(r2, mat, 12); b.position.y = -len; g.add(b); return g; };
-  const at = (o, x, y, z, sx = 1, sy = 1, sz = 1) => { o.position.set(x, y, z); o.scale.set(sx, sy, sz); return o; };
-  const G = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  const HIP = 1.0;
-  const root = new THREE.Group(), body = G(root);
-  // ---- 다리: 아주 굵은 허벅지 → 무릎 → 굵은 종아리, 넓게 벌린 자세, 평평하고 큰 맨발
-  const mkLeg = (sx) => {
-    const hip = G(body, sx * 0.19, HIP, 0);
-    hip.add(at(sph(0.17, skin), 0, -0.05, 0, 1, 1.05, 1));
-    hip.add(limb(0.17, 0.105, 0.42, skin));
-    hip.add(at(sph(0.15, skin), sx * 0.02, -0.2, 0.01, 1, 1.45, 1)); // 허벅지 살
-    const knee = G(hip, 0, -0.45, 0);
-    knee.add(at(sph(0.105, skin), 0, 0, 0.015));
-    knee.add(limb(0.11, 0.075, 0.43, skin));
-    knee.add(at(sph(0.12, skin), 0, -0.13, -0.04, 0.95, 1.45, 0.95)); // 종아리
-    const ankle = G(knee, 0, -0.45, 0);
-    ankle.add(at(sph(0.06, skin), 0, 0, 0));
-    const foot = G(ankle, 0, -0.035, 0);
-    foot.add(at(sph(0.075, dark), 0, 0, -0.02, 1, 0.7, 1.1)); // 뒤꿈치
-    foot.add(at(sph(0.08, dark), 0, -0.01, 0.1, 1.2, 0.5, 1.7)); // 발등
-    const toes = G(foot, 0, -0.02, 0.22);
-    for (let k = 0; k < 5; k++) {
-      const big = k === 0, t = G(toes, sx * (0.045 - k * 0.024), 0, -k * 0.008);
-      t.add(at(sph(big ? 0.028 : 0.02, dark, 8), 0, 0, 0.012, 1, 0.75, 1.4));
-      t.add(at(mesh(new THREE.BoxGeometry(big ? 0.03 : 0.018, 0.006, 0.02), nail), 0, 0.012, 0.03));
-    }
-    return { hip, knee, ankle, foot, toes };
-  };
-  const legL = mkLeg(1), legR = mkLeg(-1);
-  // ---- 골반/엉덩이/처진 배
-  const torso = G(body, 0, HIP, 0);
-  torso.add(at(sph(0.3, skin, 16), 0, 0.02, -0.02, 1.15, 0.72, 0.95));
-  for (const sx of [-1, 1]) torso.add(at(sph(0.2, skin), sx * 0.13, -0.02, -0.15, 1, 1.05, 0.9)); // 엉덩이
-  const spine1 = G(torso, 0, 0.12, 0);
-  spine1.add(at(sph(0.34, skin, 18), 0, 0.08, 0.08, 1.0, 0.95, 0.95)); // 배
-  spine1.add(at(sph(0.26, skin, 16), 0, -0.07, 0.16, 1.05, 0.62, 0.9)); // 아래로 처진 뱃살
-  for (const sx of [-1, 1]) spine1.add(at(sph(0.16, skin), sx * 0.27, 0.06, 0.0, 0.8, 1.0, 1.0)); // 옆구리 살
-  const spine2 = G(spine1, 0, 0.3, 0);
-  const rib = at(sph(0.34, skin, 18), 0, 0.16, -0.02, 1.2, 1.0, 0.9); spine2.add(rib); // 가슴통
-  for (const sx of [-1, 1]) spine2.add(at(sph(0.15, skin), sx * 0.16, 0.12, 0.2, 1.1, 0.85, 0.7)); // 처진 가슴살
-  const spine3 = G(spine2, 0, 0.34, -0.06);
-  spine3.add(at(sph(0.27, skin, 18), 0, -0.02, -0.07, 1.45, 0.85, 1.0)); // 크게 솟은 등 (혹)
-  const vert = [];
-  // ---- 팔: 처진 어깨, 굵고 긴 팔이 허벅지 중간까지
-  const mkArm = (sx) => {
-    const sh = G(spine3, sx * 0.4, -0.05, 0.03);
-    sh.add(at(sph(0.15, skin), 0, 0, 0, 1, 1.1, 1));
-    sh.add(limb(0.115, 0.085, 0.45, skin));
-    sh.add(at(sph(0.1, skin), 0, -0.2, 0, 1, 1.6, 1));
-    const el = G(sh, 0, -0.47, 0);
-    el.add(at(sph(0.085, skin), 0, 0, -0.02));
-    el.add(limb(0.09, 0.062, 0.42, skin));
-    el.add(at(sph(0.085, skin), 0, -0.11, 0, 1, 1.6, 1));
-    const hand = G(el, 0, -0.45, 0);
-    hand.add(at(sph(0.075, dark, 12), 0, -0.07, 0, 1.15, 1.25, 0.55));
-    const fingers = [];
-    for (let k = 0; k < 5; k++) {
-      const thumb = k === 4;
-      let parent = G(hand, thumb ? sx * 0.07 : (k - 1.5) * 0.032, thumb ? -0.06 : -0.15, thumb ? 0.03 : 0);
-      if (thumb) parent.rotation.z = sx * 0.6;
-      const segs = [], lens = thumb ? [0.065, 0.055] : [0.08, 0.065, 0.055];
-      lens.forEach((L, i) => {
-        const j = i === 0 ? parent : G(parent, 0, -lens[i - 1], 0);
-        j.add(at(sph(0.02, dark, 8), 0, 0, 0)); j.add(at(mesh(new THREE.CylinderGeometry(0.019, 0.017, L, 8), dark), 0, -L / 2, 0));
-        if (i === lens.length - 1) j.add(at(mesh(new THREE.BoxGeometry(0.02, 0.025, 0.006), nail), 0, -L + 0.005, 0.016));
-        segs.push(j); parent = j;
-      });
-      fingers.push(segs);
-    }
-    return { sh, el, hand, fingers };
-  };
-  const armL = mkArm(1), armR = mkArm(-1);
-  // ---- 목/머리: 짧은 목, 작은 머리가 앞으로 푹 숙여짐
-  const neck1 = G(spine3, 0, 0.1, 0.12);
-  neck1.add(at(sph(0.15, skin), 0, 0.03, 0, 1.05, 1.0, 1));
-  const neck2 = G(neck1, 0, 0.08, 0.06);
-  neck2.add(at(sph(0.12, skin), 0, 0.02, 0));
-  const head = G(neck2, 0, 0.08, 0.05);
-  head.add(at(sph(0.14, skin, 16), 0, 0.06, 0.02, 0.92, 1.12, 1.05));
-  head.add(at(sph(0.1, dark, 12), 0, -0.03, 0.08, 1.0, 0.85, 0.95));
-  // ---- 머리카락: 가르마에서 앞뒤로 길게 늘어진 생머리 (앞은 얼굴과 가슴을, 뒤는 등을 덮음)
-  const hair = [];
-  const capM = at(mesh(new THREE.SphereGeometry(0.165, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairS), 0, 0.08, 0.02, 1.0, 1.12, 1.12); head.add(capM);
-  const curtain = (a, front, L, w) => {
-    const pv = G(head, Math.sin(a) * 0.15, 0.18, Math.cos(a) * (front ? 0.17 : 0.19)); pv.rotation.y = a;
-    const g1 = new THREE.PlaneGeometry(w, L * 0.5, 1, 4); g1.translate(0, -L * 0.25, 0); pv.add(mesh(g1, hairM));
-    const mid = G(pv, 0, -L * 0.5, 0);
-    const g2 = new THREE.PlaneGeometry(w * 1.1, L * 0.5, 1, 4); g2.translate(0, -L * 0.25, 0);
-    const uv = g2.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 0.5);
-    mid.add(mesh(g2, hairM));
-    return { pv, mid, a, front };
-  };
-  for (let layer = 0; layer < 2; layer++) for (let i = 0; i < 26; i++) {
-    const a = ((i + layer * 0.5) / 26) * Math.PI * 2 + (Math.random() - 0.5) * 0.1, front = Math.cos(a) > 0.2;
-    const L = (front ? 0.85 + Math.random() * 0.25 : 1.0 + Math.random() * 0.3) * (layer ? 0.9 : 1);
-    const h = curtain(a, front, L, 0.15 + Math.random() * 0.07);
-    if (layer) { h.pv.position.multiplyScalar(0.92); h.pv.position.y = 0.2; }
-    const back = Math.max(0, -Math.cos(a)); // 뒤쪽 머리는 솟은 등을 타고 흘러내림
-    Object.assign(h, { f: 1.1 + Math.random() * 1.5, o: Math.random() * 6, amp: 0.04 + Math.random() * 0.05, baseX: front ? 0.22 : 0.2 + back * 0.6, baseZ: -0.22 * Math.sin(a), comp: front ? 0.78 : 1.0, midBase: -back * 0.55 });
-    hair.push(h);
-  }
-  // 등 위로 흘러내린 머리 (솟은 등에 가려지지 않게 등 꼭대기에서 이어짐)
-  for (let i = 0; i < 16; i++) {
-    const u = (i / 15 - 0.5) * 1.6, L = 0.75 + Math.random() * 0.3, w = 0.17 + Math.random() * 0.06;
-    const pv = G(spine3, Math.sin(u) * 0.3, 0.16 - Math.abs(u) * 0.05, -0.3 + Math.abs(u) * 0.06); pv.rotation.y = Math.PI + u * 0.7;
-    const g1 = new THREE.PlaneGeometry(w, L * 0.5, 1, 4); g1.translate(0, -L * 0.25, 0); pv.add(mesh(g1, hairM));
-    const mid = G(pv, 0, -L * 0.5, 0); const g2 = new THREE.PlaneGeometry(w * 1.1, L * 0.5, 1, 4); g2.translate(0, -L * 0.25, 0);
-    const uv = g2.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setY(k, uv.getY(k) * 0.5); mid.add(mesh(g2, hairM));
-    hair.push({ pv, mid, a: Math.PI, front: false, mane: true, f: 1 + Math.random() * 1.4, o: Math.random() * 6, amp: 0.04 + Math.random() * 0.04, baseX: 0.45, baseZ: 0, midBase: -0.3 });
-  }
-  for (let i = 0; i < 50; i++) { // 삐져나온 잔머리
-    const a = Math.random() * Math.PI * 2, front = Math.cos(a) > 0.2, L = 0.6 + Math.random() * 0.6;
-    const pv = G(head, Math.sin(a) * 0.14, 0.17, Math.cos(a) * 0.15);
-    const st = mesh(new THREE.BoxGeometry(0.01, L, 0.004), hairS); st.position.y = -L / 2; st.rotation.y = a; pv.add(st);
-    hair.push({ pv, mid: null, a, front, f: 2 + Math.random() * 2, o: Math.random() * 6, amp: 0.08 + Math.random() * 0.1, baseX: front ? 0.2 : 0.2 + Math.max(0, -Math.cos(a)) * 0.55, baseZ: -0.25 * Math.sin(a), comp: front ? 0.78 : 1.0 });
-  }
-  return { root, body, torso, spine1, spine2, spine3, rib, neck1, neck2, head, legL, legR, armL, armR, hair, vert, mats: [skin, dark, nail, hairM, hairS] };
-}
+// ---- 모델: 블렌더/스케치팹 GLB (Capn Clark)
+function createEntityModel() { return createEntityModelGLB(); }
 // ---------------------------------------------------------
 // 블렌더로 만든 엔티티 모델(.glb) 불러오기
 //  - 블렌더 뼈대를 '회전 0' 기준으로 다시 맞춰서 기존 걷기/뛰기 코드로 그대로 움직임
@@ -7591,7 +7334,7 @@ let SUIT_GLTF = null; const HAZ_POOL = [];
 async function loadEntityGLB() {
   ENT_GLTF = await parseGLB(ENTITY_GLB_B64);
   SUIT_GLTF = await parseGLB(SUIT_GLB_B64);
-  for (let i = 0; i < 3; i++) { const g = await parseGLB(HAZ_GLB_B64); if (g) HAZ_POOL.push(g); } // 다른 플레이어 최대 3명
+  for (let i = 0; i < MAX_P - 1; i++) { const g = await parseGLB(HAZ_GLB_B64); if (g) HAZ_POOL.push(g); } // 다른 플레이어 최대 5명
   for (let i = 0; i < 5; i++) { const g = await parseGLB(RH_GLB_B64); if (g) RH_POOL.push(g); }
   VR_GLTF = await parseGLB(VR_GLB_B64);
   PG_G = await parseGLB(PG_GLB_B64);
@@ -7619,7 +7362,12 @@ function humanoidFromGLB(g, scale) {
   ch.walk = makeWalk(ch);
   return ch;
 }
-function createHazmatAvatar() { const g = HAZ_POOL.pop(); return g ? humanoidFromGLB(g, 0.74) : null; }
+let hazLoading = false;
+function createHazmatAvatar() { // 다른 플레이어 모습 (미리 5개 준비). 다 쓰면 하나 더 만들고 그동안은 null → 다음 프레임에 다시 시도
+  const g = HAZ_POOL.pop();
+  if (!g && !hazLoading) { hazLoading = true; parseGLB(HAZ_GLB_B64).then(n => { if (n) HAZ_POOL.push(n); hazLoading = false; }); }
+  return g ? humanoidFromGLB(g, 0.74) : null;
+}
 // 걷기: 발뒤꿈치 착지 → 체중 이동 → 발끝 차기 / 골반 회전, 팔은 반대로
 function makeWalk(ch) {
   const { legL, legR, armL, armR, torso, spine, chest, head, body } = ch, y0 = ch.bodyY0 || 0;
@@ -7659,43 +7407,6 @@ function rebindIdentity(skinned) {
   }
   skinned.updateMatrixWorld(true);
   sk.calculateInverses();
-}
-function buildHair(head, spine3, hairM, hairS, o) {
-  // o: 머리 크기에 맞춘 값 (r: 머리 둘레 반지름, y: 머리 윗부분 높이, cap: 정수리 덮개)
-  const mesh = (geo, mat) => new THREE.Mesh(geo, mat);
-  const G = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  const hair = [];
-  const capM = mesh(new THREE.SphereGeometry(o.cap, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), hairS); capM.position.set(0, o.capY, o.capZ); capM.scale.set(1.0, 1.12, 1.12); head.add(capM);
-  const curtain = (parent, px, py, pz, ry, L, w) => {
-    const pv = G(parent, px, py, pz); pv.rotation.y = ry;
-    const g1 = new THREE.PlaneGeometry(w, L * 0.5, 1, 4); g1.translate(0, -L * 0.25, 0); pv.add(mesh(g1, hairM));
-    const mid = G(pv, 0, -L * 0.5, 0);
-    const g2 = new THREE.PlaneGeometry(w * 1.1, L * 0.5, 1, 4); g2.translate(0, -L * 0.25, 0);
-    const uv = g2.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 0.5);
-    mid.add(mesh(g2, hairM));
-    return { pv, mid };
-  };
-  for (let layer = 0; layer < 2; layer++) for (let i = 0; i < 26; i++) {
-    const a = ((i + layer * 0.5) / 26) * Math.PI * 2 + (Math.random() - 0.5) * 0.1, front = Math.cos(a) > 0.2, back = Math.max(0, -Math.cos(a));
-    const L = (front ? o.lf + Math.random() * 0.25 : o.lb + Math.random() * 0.3) * (layer ? 0.9 : 1);
-    const k = layer ? 0.92 : 1;
-    const h = curtain(head, Math.sin(a) * o.r * k, o.y + layer * 0.02, o.z + Math.cos(a) * o.r * (front ? 1.08 : 1.15) * k, a, L, 0.15 + Math.random() * 0.07);
-    Object.assign(h, { a, front, f: 1.1 + Math.random() * 1.5, o: Math.random() * 6, amp: 0.04 + Math.random() * 0.05, baseX: front ? o.fx : 0.2 + back * 0.6, baseZ: -0.22 * Math.sin(a), comp: front ? 0.78 : 1.0, midBase: -back * 0.55 });
-    hair.push(h);
-  }
-  for (let i = 0; i < 16; i++) { // 등 위로 흘러내린 머리
-    const u = (i / 15 - 0.5) * 1.6, L = 0.75 + Math.random() * 0.3, w = 0.17 + Math.random() * 0.06;
-    const h = curtain(spine3, Math.sin(u) * o.mr, o.my - Math.abs(u) * 0.05, o.mz + Math.abs(u) * 0.06, Math.PI + u * 0.7, L, w);
-    Object.assign(h, { a: Math.PI, front: false, mane: true, f: 1 + Math.random() * 1.4, o: Math.random() * 6, amp: 0.04 + Math.random() * 0.04, baseX: 0.45, baseZ: 0, midBase: -0.3 });
-    hair.push(h);
-  }
-  for (let i = 0; i < 50; i++) { // 잔머리
-    const a = Math.random() * Math.PI * 2, front = Math.cos(a) > 0.2, L = 0.6 + Math.random() * 0.6;
-    const pv = G(head, Math.sin(a) * o.r, o.y - 0.01, o.z + Math.cos(a) * o.r);
-    const st = mesh(new THREE.BoxGeometry(0.01, L, 0.004), hairS); st.position.y = -L / 2; st.rotation.y = a; pv.add(st);
-    hair.push({ pv, mid: null, a, front, f: 2 + Math.random() * 2, o: Math.random() * 6, amp: 0.08 + Math.random() * 0.1, baseX: front ? o.fx : 0.2 + Math.max(0, -Math.cos(a)) * 0.55, baseZ: -0.25 * Math.sin(a), comp: front ? 0.78 : 1.0 });
-  }
-  return hair;
 }
 function createEntityModelGLB() {
   const g = ENT_GLTF; const root = new THREE.Group();
@@ -7759,7 +7470,7 @@ function entTargets() {
   const me = { id: MP.on ? MP.id : 0, x: P.x, z: P.z, vx: P.vx, vz: P.vz, lean: P.lean, breath: P.breath, run: state === 'play' && !!P.runningNow, talk: VOICE.talk, local: true };
   const meAlive = state === 'play' || state === 'pause' || state === 'ready';
   const list = meAlive && P.hid < 0 && !(MP.on && (MP.me.dead || MP.me.escaped)) ? [me] : []; // 캐비넷에 숨으면 대상 아님
-  if (MP.on) for (const r of MP.players.values()) if (r.id !== MP.id && !r.dead && !r.escaped && r.started && !(r.hid >= 0)) { const pdt = T - (r._pt ?? -9); if (pdt > 0.25) { if (pdt < 2) { r._vx = (r.x - r._px) / pdt; r._vz = (r.z - r._pz) / pdt; } r._px = r.x; r._pz = r.z; r._pt = T; } list.push({ id: r.id, x: r.x, z: r.z, vx: r.vx || r._vx || 0, vz: r.vz || r._vz || 0, lean: r.lean || 0, breath: r.breath || 0, run: !!r.run, talk: !!r.tk, local: false }); }
+  if (MP.on) for (const r of MP.players.values()) if (r.id !== MP.id && !r.dead && !r.escaped && r.started && !(r.hid >= 0)) list.push({ id: r.id, x: r.x, z: r.z, vx: r.vx || 0, vz: r.vz || 0, lean: r.lean || 0, breath: r.breath || 0, run: !!r.run, talk: !!r.tk, local: false });
   return list;
 }
 function entNoise(x, z, r) { // 작은 소리(캐비넷 등): 가까우면 확인하러 옴
@@ -8053,17 +7764,6 @@ function animateEntity(dt, sp) {
       arm.fingers.forEach((segs, k2) => segs.forEach((j, i) => { j.rotation.x = lerp(j.rotation.x, 0.35 + i * 0.35 + Math.sin(t * 2 + k2) * 0.08, pk); }));
     }
   }
-  // ---- 머리카락: 늘어진 다발이 몸에 맞춰 출렁이고, 뛸 땐 뒤로 휘날림 (앞머리는 얼굴을 계속 가림)
-  const pitch = m.torso.rotation.x + m.spine1.rotation.x + m.spine2.rotation.x + m.spine3.rotation.x + m.neck1.rotation.x + m.neck2.rotation.x + m.head.rotation.x;
-  const wind = R * Mv, bounce = Math.abs(Math.cos(ph)) * 0.12 * Mv;
-  const pitchBack = m.torso.rotation.x + m.spine1.rotation.x + m.spine2.rotation.x + m.spine3.rotation.x;
-  for (const h of m.hair) {
-    const sway = Math.sin(t * h.f * (1 + R * 2) + h.o) * h.amp * (0.4 + Mv + R * 2);
-    let rx = h.mane ? h.baseX - pitchBack + sway + wind * 0.6 + bounce * 0.5 : h.baseX - pitch * (h.comp ?? 1) + sway + wind * (h.front ? 0.3 : 0.8) + bounce; // 몸에 붙어 흘러내리게 (완전히 수직은 아님)
-    h.pv.rotation.x = rx;
-    h.pv.rotation.z = h.mane ? Math.sin(t * h.f * 0.7 + h.o) * 0.05 - m.torso.rotation.z * 0.5 : h.baseZ - m.head.rotation.z * 0.8 - m.torso.rotation.z * 0.6 + Math.sin(t * h.f * 0.7 + h.o) * 0.08 * (0.4 + Mv + R);
-    if (h.mid) h.mid.rotation.x = (h.midBase || 0) + Math.sin(t * h.f * 1.3 + h.o + 1) * h.amp * 1.5 * (0.5 + Mv + R) + wind * (h.front ? 0.15 : 0.5) + bounce * 0.8;
-  }
 }
 async function killPlayer() {
   if (MP.on) return mpDie();
@@ -8080,7 +7780,7 @@ async function killPlayer() {
 
 async function mpDie() {
   if (MP.me.dead || MP.me.escaped) return;
-  MP.me.dead = true; const wasPlaying = state === 'play' || state === 'pause' || state === 'ready'; state = 'dying';
+  MP.me.dead = true; state = 'dying';
   if (document.exitPointerLock) document.exitPointerLock();
   $('#hud').classList.add('hidden'); $('#pause').classList.add('hidden'); $('#ready').classList.add('hidden');
   await catchScare().catch(() => {});
@@ -8280,7 +7980,7 @@ function showRoom() {
 // 참가자: 호스트와 같은 출구 배치로 맵 다시 만들기
 function rebuildWorld(seed) {
   EXIT_SEED = seed;
-  if (VR_ROOM) VR_ROOM.removeFromParent(); if (RH.models) RH.models.forEach(m => m && m.root.removeFromParent());
+  if (VR_ROOM) VR_ROOM.removeFromParent(); if (PG.m) PG.m.root.removeFromParent(); // 재사용하는 모델은 지우기 전에 빼 둠 if (RH.models) RH.models.forEach(m => m && m.root.removeFromParent());
   RH.list = []; RH.init = false; RH.spots = null;
   if (BACK.scene) BACK.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); if (m.lightMap && m.lightMap !== WHITE1) m.lightMap.dispose(); m.dispose(); }); });
   Object.assign(BACK, { scene: null, panels: null, pool: [], flickers: [], exitPos: null, exits: [], fakes: [] });
@@ -8362,7 +8062,7 @@ function nameTag(text) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.scale.set(0.9, 0.225, 1); s.position.y = 2.15; return s;
 }
 function makeAvatar(r) {
-  const ch = createHazmatAvatar() || createOfficeWorker(); if (ch.bag.parent) ch.bag.parent.remove(ch.bag); ch.bag = new THREE.Group();
+  const ch = createHazmatAvatar(); if (!ch) return; if (ch.bag.parent) ch.bag.parent.remove(ch.bag); ch.bag = new THREE.Group();
   ch.mats = []; ch.root.traverse(o => { if (o.isMesh && !ch.mats.includes(o.material)) { o.material.lightMap = WHITE1; ch.mats.push(o.material); } });
   ch.root.add(nameTag(r.name));
   BACK.scene.add(ch.root);
@@ -8392,6 +8092,7 @@ function updateAvatars(dt) {
   for (const r of MP.players.values()) {
     if (r.id === MP.id || !r.started) continue;
     if (!r.avatar) makeAvatar(r);
+    if (!r.avatar) continue; // 모델 준비 중
     const ch = r.avatar, gone = r.dead || r.escaped;
     ch.root.visible = !gone && MP.specId !== r.id && !(r.hid >= 0);
     const k = 1 - Math.exp(-dt * 12), px = r.ax, pz = r.az;
@@ -8461,13 +8162,11 @@ function chatSend() {
 // ---------------------------------------------------------
 let last = performance.now();
 function frame(now) {
-  const rawDt = (now - last) / 1000, dt = Math.min(0.05, rawDt); last = now; T += dt;
-  DIAG.dt = lerp(DIAG.dt || 0.016, Math.min(1, rawDt), 0.05);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   updateTimers(dt);
   if (state === 'title') {
-    const st = MAP.start, cx = st.x * CFG.cell + CFG.cell / 2, cz = st.z * CFG.cell + CFG.cell / 2;
     const sp0 = spawnInfo(); camera.position.set(sp0.x, CFG.eye, sp0.z);
-    camera.rotation.set(0.02 + Math.sin(T * 0.3) * 0.01, spawnInfo().yaw + Math.sin(T * 0.08) * 0.5, 0, 'YXZ');
+    camera.rotation.set(0.02 + Math.sin(T * 0.3) * 0.01, sp0.yaw + Math.sin(T * 0.08) * 0.5, 0, 'YXZ');
   }
   const worldOn = state === 'play' || (MP.on && MP.started && ['pause', 'ready', 'spectate', 'dying'].includes(state));
   if (!worldOn && SND.ent && ENT.active) { SND.ent.bus.gain.setTargetAtTime(0, SND.now(), 0.1); SND.setChase(false); }
@@ -8560,7 +8259,7 @@ function makeCabAtlas() {
 }
 // 위치 고르기: 벽에 등을 대고, 앞에 엔티티가 설 자리(1.7m)가 비어 있는 곳
 function placeCabinets() {
-  const { N, C, S, vW, hW, start, exit } = MAP, rc = mulberry32(CFG.seed + 313);
+  const { N, C, S, vW, hW, start } = MAP, rc = mulberry32(CFG.seed + 313);
   MAP.cabs = [];
   const W = 0.94, D = 0.64, isSolid = (e) => e === 1 || e === 4;
   for (let a = 0; a < 40000 && MAP.cabs.length < 52; a++) {
@@ -8920,7 +8619,7 @@ async function catchScare() {
 function applyCatchScare(dt) {
   if (!JS.on) return;
   const m = ENT.model; if (!m) return;
-  JS.t += dt; if (JS.hold != null) JS.t = JS.hold; const t = JS.t, k = Math.min(1, t / 0.5), ek = k * k * (3 - 2 * k);
+  JS.t += dt; const t = JS.t, k = Math.min(1, t / 0.5), ek = k * k * (3 - 2 * k);
   const snap = clamp((t - 0.45) / 0.12, 0, 1), dist = lerp(2.3, 1.2, ek) - snap * 0.42 + Math.sin(t * 40) * 0.02; // 얼굴까지 거리: 다가오다가 마지막에 확 덮침 // 확 달려들어 얼굴이 화면을 꽉 채움
   m.root.rotation.y = Math.atan2(-JS.dir.x, -JS.dir.z);
   m.root.visible = true;
@@ -9125,7 +8824,7 @@ function createFlashlight() {
   mesh(CONE(0.0265, 0.0175, 0.05, 24), alu, 0, 0, -0.078, -X);                                 // 머리 (넓어짐)
   mesh(CYL(0.0272, 0.008, 24), chrome, 0, 0, -0.105, X);                                        // 베젤
   const lensM = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.7, 3.1), toneMapped: false });
-  const lens = mesh(new THREE.CircleGeometry(0.0235, 24), lensM, 0, 0, -0.1092, 0, Math.PI, 0);
+  mesh(new THREE.CircleGeometry(0.0235, 24), lensM, 0, 0, -0.1092, 0, Math.PI, 0);
   mesh(CYL(0.017, 0.014, 20), grip, 0, 0, 0.1, X);                                              // 꼬리 캡
   mesh(BOX(0.008, 0.006, 0.014), grip, 0, 0.0175, -0.035);                                      // 스위치
   // 고무장갑 손 (몸통을 감싸 쥠)
@@ -9258,7 +8957,7 @@ function voiceTxStream() {
   VOICE.txGain = c.createGain(); VOICE.txGain.gain.value = 0; VOICE.txGain.connect(VOICE.dest);
   // 무전기 잡음 (수신 중일 때 깔림)
   const n = SND.src(SND.noiseBuf, true), bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 0.6;
-  VOICE.staticG = c.createGain(); VOICE.staticG.gain.value = 0; n.connect(bp).connect(VOICE.staticG).connect(SND.master); n.start(); VOICE.noiseSrc = n; VOICE.staticG.__bp = bp;
+  VOICE.staticG = c.createGain(); VOICE.staticG.gain.value = 0; n.connect(bp).connect(VOICE.staticG).connect(SND.master); n.start();
   return VOICE.dest.stream;
 }
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -9328,8 +9027,7 @@ function voiceAttach(id, st) {
   const g = c.createGain(); g.gain.value = 0;
   const an = c.createAnalyser(); an.fftSize = 512; src.connect(an); // 실제로 말소리가 오는지 (게이트 전)
   src.connect(hp).connect(lp).connect(pk).connect(ws).connect(comp).connect(g).connect(SND.master);
-  if (DIAG.mute.webrtc) { src.disconnect(); }
-  VOICE.rx.set(id, { el, src, g, an, st, hp0: hp, buf: new Float32Array(512), _cut: !!DIAG.mute.webrtc });
+  VOICE.rx.set(id, { el, src, g, an, st, buf: new Float32Array(512) });
 }
 function voiceDrop(id, keepCall) {
   const v = VOICE.rx.get(id); if (v) { try { v.g.disconnect(); v.src.disconnect(); v.el.srcObject = null; } catch (e) { /* 무시 */ } VOICE.rx.delete(id); }
@@ -9383,50 +9081,8 @@ function tabToggle(v) {
 }
 function setVoiceMode(m) { VOICE.mode = m; voiceSave(); renderTab(true); mpSys(m === 'ptt' ? '음성: 누르면 말하기 (좌클릭 누르는 동안)' : '음성: 계속 말하기 (무전기를 꺼내 두면 말할 때 자동 송신)'); }
 function setVoiceSens(n) { VOICE.sens = n; voiceSave(); renderTab(true); }
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); if (b.dataset.d) { DIAG.mute[b.dataset.d] = !DIAG.mute[b.dataset.d]; renderTab(true); } });
-document.addEventListener('touchend', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; e.preventDefault(); if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); if (b.dataset.d) { DIAG.mute[b.dataset.d] = !DIAG.mute[b.dataset.d]; renderTab(true); } });
-// ---- 소리 진단: 소리 출처마다 음량 막대 + 끄기 버튼 (쉬익 소리의 원인을 찾기 위함)
-const DIAG = { mute: {} };
-function traceTop() { // 기록된 소리 중 지금 가장 큰 것 5개
-  const now = performance.now(), out = [];
-  const lab = new Map([[SND.humGain, '전등 소리'], [SND.bgGain, '기계 웅웅'], [SND.staticGain, 'TV 지지직'], [SND.roomGain, '공간 공기 소리'], [VOICE.staticG, '무전 잡음']]);
-  TRACE.list = TRACE.list.filter(n => { const fresh = !n._an; const lv = diagLevel(n); n._tr.lv = lv; if (lv > 1e-5 || fresh) n._tr.t = now; if (lab.has(n)) { n._tr.name = lab.get(n); n._tr.t = now; } else if (/^init/.test(n._tr.name)) n._tr.name = '잔향(울림) 출력'; return now - n._tr.t < 8000; });
-  for (const n of TRACE.list) if (n._tr.lv > 1e-4) out.push(n._tr);
-  out.sort((a, b) => b.lv - a.lv); return out.slice(0, 6);
-}
-function diagSources() {
-  const av = [...MP.players.values()].map(r => r.avatar && r.avatar.pn).filter(Boolean);
-  return [
-    { k: 'buzz', n: '전등 소리', nodes: [SND.humGain] },
-    { k: 'bg', n: '기계 웅웅', nodes: [SND.bgGain] },
-    { k: 'tv', n: 'TV 지지직', nodes: [SND.staticGain] },
-    { k: 'room', n: '공간 공기 소리', nodes: [SND.roomGain] },
-    { k: 'rstat', n: '무전 잡음', nodes: VOICE.staticG ? [VOICE.staticG] : [] },
-    { k: 'rx', n: '상대 무전 목소리', nodes: [...VOICE.rx.values()].map(v => v.g) },
-    { k: 'av', n: '다른 사람 발소리·숨', nodes: av },
-  ].map(d => ({ ...d, nodes: d.nodes.filter(Boolean) }));
-}
-function diagLevel(node) {
-  if (!node._an) { node._an = SND.ctx.createAnalyser(); node._an.fftSize = 512; node._ab = new Float32Array(512); node.connect(node._an); }
-  node._an.getFloatTimeDomainData(node._ab); let q = 0; for (const v of node._ab) q += v * v; return Math.sqrt(q / node._ab.length);
-}
-function diagApply(d) { for (const n of d.nodes) { const m = !!DIAG.mute[d.k]; if (n._muted === m) continue; try { if (m) n.disconnect(SND.master); else n.connect(SND.master); n._muted = m; } catch (e) { /* 이미 연결/해제됨 */ } } }
-function diagExtra() { // 추가 실험: ① 게임 소리 전체 끄기 ② 음성 통화를 웹오디오에서 분리
-  try { SND.master.gain.setTargetAtTime(DIAG.mute.all ? 0 : 1, SND.now(), 0.05); } catch (e) { /* 무시 */ }
-  if (VOICE.dest && VOICE._txCut !== !!DIAG.mute.tx) { const m = !!DIAG.mute.tx; try { if (m) { VOICE.txGain.disconnect(); VOICE.noiseSrc.disconnect(); VOICE.dest.stream.getTracks().forEach(t => { t.enabled = false; }); } else { VOICE.txGain.connect(VOICE.dest); VOICE.noiseSrc.connect(VOICE.staticG.__bp || VOICE.staticG); VOICE.dest.stream.getTracks().forEach(t => { t.enabled = true; }); } VOICE._txCut = m; } catch (e) { /* 무시 */ } }
-  for (const v of VOICE.rx.values()) { const m = !!DIAG.mute.webrtc; if (v._cut === m) continue; try { if (m) v.src.disconnect(); else { v.src.connect(v.hp0); v.src.connect(v.an); } v._cut = m; } catch (e) { /* 무시 */ } }
-}
-function renderDiag() { // 진단 화면(현재는 숨김). 필요하면 template에 #plDiag 등을 다시 넣으면 됨
-  if (!SND.ctx || !$('#plDiag')) return;
-  const L = diagSources(); L.forEach(diagApply); diagExtra();
-  const c = SND.ctx, fps = Math.round(1 / Math.max(1e-3, DIAG.dt || 0.016)), ps = c.playoutStats;
-  $('#plStat').textContent = `오디오 ${c.sampleRate}Hz · 지연 ${(c.baseLatency * 1000 || 0).toFixed(0)}+${((c.outputLatency || 0) * 1000).toFixed(0)}ms · 화면 ${fps}fps` + (ps && ps.fallbackFramesEvents != null ? ` · 끊김 ${ps.fallbackFramesEvents}회` : '') + ` · 음성 연결 ${VOICE.rx.size}개`;
-  $('#plTrace').innerHTML = '<b>지금 나는 소리 (큰 순서)</b>' + traceTop().map(t => `<div>${(20 * Math.log10(t.lv)).toFixed(0)}dB · ${escapeHtml(t.name)}${t.to}</div>`).join('');
-  const ex = [['all', '게임 소리 전체 끄기 (실험)'], ['webrtc', '음성 통화 소리 분리 (실험)'], ['tx', '무전 송신·잡음 장치 끄기 (실험)']];
-  $('#plDiag2').innerHTML = ex.map(([k, n]) => `<div class="dg"><span style="width:auto;flex:1">${n}</span><button data-d="${k}" class="${DIAG.mute[k] ? 'on' : ''}">${DIAG.mute[k] ? '켜짐' : '끔'}</button></div>`).join('');
-  $('#plDiag').innerHTML = L.map(d => { const lv = d.nodes.reduce((a, n) => a + diagLevel(n), 0), w = Math.min(100, Math.sqrt(lv / 0.06) * 100);
-    return `<div class="dg"><span>${d.n}</span><div class="dm"><div style="width:${w.toFixed(0)}%;background:${w > 25 ? '#e0b46a' : '#7d8c5a'}"></div></div><button data-d="${d.k}" class="${DIAG.mute[d.k] ? 'on' : ''}">${DIAG.mute[d.k] ? '꺼짐' : '끄기'}</button></div>`; }).join('');
-}
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); });
+document.addEventListener('touchend', (e) => { const b = e.target.closest && e.target.closest('#plist button'); if (!b) return; e.preventDefault(); if (b.dataset.m) setVoiceMode(b.dataset.m); if (b.dataset.s) setVoiceSens(+b.dataset.s); });
 function renderTab(force) {
   if (!TABP.open) return;
   TABP.t -= 1; if (!force && TABP.t > 0) return; TABP.t = 6; // 몇 프레임마다 갱신
@@ -9443,7 +9099,6 @@ function renderTab(force) {
   $('#plSens').innerHTML = ['낮음', '보통', '높음'].map((a, i) => `<button data-s="${i}" class="${VOICE.sens === i ? 'on' : ''}">${a}</button>`).join('');
   const lvP = Math.min(100, VOICE.lv / 0.08 * 100), th = VAD_THR[VOICE.sens] / 0.08 * 100;
   $('#plMeter').innerHTML = `<div class="bar" style="width:${lvP.toFixed(0)}%;background:${VOICE.lv > VAD_THR[VOICE.sens] ? '#9be07a' : '#666'}"></div><div class="th" style="left:${th.toFixed(0)}%"></div>`;
-  renderDiag();
   $('#plNs').textContent = VOICE.mic ? `마이크: ${VOICE.ns}` + (VOICE.mode === 'open' && !(RADIO && RADIO.want) ? ' · 무전기(F)를 꺼내야 송신돼요' : '') : '마이크: 아직 안 켜짐 (F로 무전기를 꺼내면 켜져요)';
 }
 
@@ -9732,7 +9387,8 @@ async function boot() {
   canvasEl.addEventListener('click', () => { if (state === 'spectate') specNext(); });
   $('#chatIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') chatSend(); else if (e.key === 'Escape') chatToggle(false); });
   // 디버그용: 주소 뒤에 #test 붙이면 컷씬 생략
-  window.__game = { TRACE, traceTop, voiceAttach, voiceTxStream, voiceDrop, DIAG, diagSources, tabToggle, renderTab, setVoiceMode, TABP, voiceChain, killPlayer, pgPose, pgPlace, blocked, losClear, PG, pgModel, updatePartygoer, JS, catchScare, setDiff, pickDiff, updateFlash, getFlash: () => FLASH, FLCFG, rebuildWorld, animateEntity, createHazmatAvatar, RH, groundY, rhSpots, lightAt, losClear, entTargets, pickWander, updateEntity, enterCab, exitCab, startPeek, toggleRadio, get RADIO() { return RADIO; }, VOICE, createOfficeWorker, createEntityModel, MP, ENT, NAV, findPath, spawnEntity, makeDecalAtlas, PROPS, SND, MAP, P, BACK, HOUSE, post, camera, get state() { return state; }, set state(v) { state = v; }, finishCutscene, runCutscene, setScene: (s) => { curScene = s; } };
+  // 테스트·디버그용 내부 접근 (자동 테스트 브라우저이거나 주소에 ?debug 가 있을 때만)
+  if (navigator.webdriver || /[?&]debug/.test(location.search)) window.__game = { voiceAttach, voiceTxStream, voiceDrop, tabToggle, renderTab, setVoiceMode, TABP, voiceChain, killPlayer, pgPose, pgPlace, blocked, losClear, PG, pgModel, updatePartygoer, JS, catchScare, setDiff, pickDiff, updateFlash, getFlash: () => FLASH, FLCFG, rebuildWorld, animateEntity, createHazmatAvatar, RH, groundY, rhSpots, lightAt, entTargets, pickWander, updateEntity, enterCab, exitCab, startPeek, toggleRadio, get RADIO() { return RADIO; }, VOICE, createOfficeWorker, MP, ENT, NAV, findPath, spawnEntity, makeDecalAtlas, PROPS, SND, MAP, P, BACK, HOUSE, post, camera, get state() { return state; }, set state(v) { state = v; }, finishCutscene, runCutscene, setScene: (s) => { curScene = s; } };
   requestAnimationFrame(frame);
 }
 setTimeout(boot, 50);
